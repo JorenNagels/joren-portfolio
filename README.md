@@ -95,9 +95,8 @@ canonical and OG URLs, in `src/content/profile.ts` (`person.site`).
   (`.github/workflows/deploy.yml`) runs `terraform apply`, builds the site and uploads `out/`, then
   clears the CloudFront cache.
 - **Pull request touching `infra/`**: `plan.yml` shows the `terraform plan` in the run summary.
-- **From a Claude Code session**: `.claude/settings.json` lets Claude create a `v*` tag (and nothing
-  else) through the GitHub API, so asking it to deploy works without a prompt:
-  `gh api -X POST repos/JorenNagels/joren-portfolio/git/refs -f ref=refs/tags/vX.Y.Z -f sha=<commit on main>`.
+- **From a Claude Code cloud session**: it can't. Cloud sessions may push branches but not create
+  tags, so Claude gets the change onto main and the tag is pushed by hand.
 
 GitHub signs in to AWS through OIDC (roles `github-deploy` for `v*` tags, read-only `github-plan` for PRs),
 so there are no AWS keys in the repo or in GitHub secrets.
