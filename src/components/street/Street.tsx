@@ -9,6 +9,7 @@ import { projects } from '@/content/projects';
 import type { Locale } from '@/content/types';
 import { period, ui } from '@/content/ui';
 import { onFrame } from '@/lib/ticker';
+import { track } from '@/lib/track';
 import { restoreTitle, sailTitle } from '@/lib/title';
 import { BeatArt } from '../BeatArt';
 import { streetCopy as t } from './copy';
@@ -81,7 +82,10 @@ export function Street({ locale: l }: { locale: Locale }) {
   const startedRef = useRef(!!resume);
   const [gateGone, setGateGone] = useState(false);
   const startBtn = useRef<HTMLButtonElement>(null);
-  const start = useCallback(() => setStarted(true), []);
+  const start = useCallback(() => {
+    track('aboard');
+    setStarted(true);
+  }, []);
   const gate = ready && !started;
   // The loader says where it drew the houses, so the 3D camera can start on the very same picture. It keeps
   // measuring on every resize, which is right while it is still on screen — turn the phone and the match cut
@@ -338,7 +342,10 @@ export function Street({ locale: l }: { locale: Locale }) {
     if (back.current && ready) setShown(true);
   }, [ready]);
 
-  const openStop = useCallback((id: string) => {
+  // `from` says which way in was taken. The street's own posters and the gull call this with the id alone,
+  // so 'poster' is the default; the nav at the bottom of the screen says so itself.
+  const openStop = useCallback((id: string, from: 'poster' | 'nav' = 'poster') => {
+    track('stop', { id, from });
     state.current.focus = id;
     held.current = state.current.p;
     sail.current.ease = 0;
@@ -447,7 +454,7 @@ export function Street({ locale: l }: { locale: Locale }) {
                 sail.current.playing = !sail.current.playing;
                 setPlaying(sail.current.playing);
               }}
-              onOpen={() => openStop(current)}
+              onOpen={() => openStop(current, 'nav')}
             />
           ) : (
           <div className="flex max-w-full items-center gap-1 rounded-full bg-[#f4f0e4]/90 p-1 text-sm text-[#25262f] shadow-[0_2px_0_#25262f] ring-[1.5px] ring-[#25262f] backdrop-blur">
@@ -455,13 +462,13 @@ export function Street({ locale: l }: { locale: Locale }) {
             <ul className="hidden items-center gap-0.5 lg:flex">
               {stops.map((s) => (
                 <li key={s.id}>
-                  <button type="button" onClick={() => (s.id === current ? openStop(s.id) : goTo(s.id))} className={`whitespace-nowrap rounded-full px-3 py-1.5 transition-colors ${s.id === current ? 'bg-[#25262f] text-[#f4f0e4]' : 'hover:bg-black/5'}`}>
+                  <button type="button" onClick={() => (s.id === current ? openStop(s.id, 'nav') : goTo(s.id))} className={`whitespace-nowrap rounded-full px-3 py-1.5 transition-colors ${s.id === current ? 'bg-[#25262f] text-[#f4f0e4]' : 'hover:bg-black/5'}`}>
                     {labelOf(s.id, l)}
                   </button>
                 </li>
               ))}
             </ul>
-            <button type="button" onClick={() => openStop(current)} className="rounded-full bg-[#25262f] px-4 py-1.5 text-[#f4f0e4] lg:hidden">
+            <button type="button" onClick={() => openStop(current, 'nav')} className="rounded-full bg-[#25262f] px-4 py-1.5 text-[#f4f0e4] lg:hidden">
               {labelOf(current, l)}
             </button>
             <button type="button" className="rounded-full px-3 py-1.5 hover:bg-black/5 disabled:opacity-30" disabled={idx >= stops.length - 1} onClick={() => goTo(stops[idx + 1].id)} aria-label="→">→</button>

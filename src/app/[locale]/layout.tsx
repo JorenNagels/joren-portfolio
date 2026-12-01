@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import '../globals.css';
 import { fontVars } from '../fonts';
+import { Analytics } from '@/components/Analytics';
 import { headline, intro, person } from '@/content/profile';
 import { isLocale, locales } from '@/content/types';
 import { icons, ogImage } from '@/lib/seo';
@@ -35,7 +36,10 @@ export default async function LocaleLayout({ children, params }: { children: Rea
   if (!isLocale(locale)) notFound();
   return (
     <html lang={locale} className={fontVars}>
-      <body className="font-sans">{children}</body>
+      <body className="font-sans">
+        {children}
+        <Analytics />
+      </body>
     </html>
   );
 }
