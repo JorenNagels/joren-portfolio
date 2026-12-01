@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(gh api -X POST repos/JorenNagels/joren-portfolio/git/refs -f ref=refs/tags/v*)"
+    ]
+  }
+}
