@@ -180,7 +180,6 @@ function makeSplash(): Splash {
     return { m: d, v: new THREE.Vector3() };
   });
   g.visible = false;
-  noInk.add(g); // a few pixels of foam would be all outline: white, with no line round it
   return { g, ring, drops, t: SPLASH };
 }
 
@@ -204,7 +203,12 @@ export function Sitters({ material, body }: { material: THREE.Material; body: Ma
     [material, body],
   );
   const splashes = useMemo(() => Array.from({ length: 3 }, makeSplash), []);
-  useEffect(() => () => splashes.forEach((sp) => noInk.delete(sp.g)), [splashes]);
+  // a few pixels of foam would be all outline: white, with no line round it. Added here, not in makeSplash, so
+  // React's mount, unmount, mount in development leaves them in.
+  useEffect(() => {
+    splashes.forEach((sp) => noInk.add(sp.g));
+    return () => splashes.forEach((sp) => noInk.delete(sp.g));
+  }, [splashes]);
   useEffect(() => () => list.forEach((s) => s.a.dispose()), [list]);
   const clock = useRef(0);
 
