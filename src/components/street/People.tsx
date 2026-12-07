@@ -8,7 +8,6 @@ import type { Made } from './character';
 import { sitterSpots } from './folk';
 import { splash } from '../ambience';
 import { BRIDGE, FAR, QUAY, WATER } from './houses';
-import { toonMaterial } from './toon';
 
 // The people on the quays: each one an actor (actor.ts) with hand-made animations. They walk at the speed
 // their walk was made for, so the feet stay where they land; now and then someone stops, turns to the
@@ -167,9 +166,8 @@ const FOAM = '#f6f4ec';
 const SPLASH = 1.6; // seconds a splash lasts
 
 function makeSplash(): Splash {
-  const m = toonMaterial();
-  m.vertexColors = false;
-  m.color.set(FOAM);
+  // a plain toon material: the street's own (toonMaterial) reads per-vertex attributes these shapes don't have, and came out black
+  const m = new THREE.MeshToonMaterial({ color: FOAM });
   const g = new THREE.Group();
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.06, 4, 24), m);
   ring.rotation.x = -Math.PI / 2;
