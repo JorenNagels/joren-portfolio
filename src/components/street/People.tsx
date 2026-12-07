@@ -8,6 +8,7 @@ import type { Made } from './character';
 import { sitterSpots } from './folk';
 import { splash } from '../ambience';
 import { BRIDGE, FAR, QUAY, WATER } from './houses';
+import { noInk } from './toon';
 
 // The people on the quays: each one an actor (actor.ts) with hand-made animations. They walk at the speed
 // their walk was made for, so the feet stay where they land; now and then someone stops, turns to the
@@ -166,7 +167,7 @@ const FOAM = '#f6f4ec';
 const SPLASH = 1.6; // seconds a splash lasts
 
 function makeSplash(): Splash {
-  // a plain toon material: the street's own (toonMaterial) reads per-vertex attributes these shapes don't have, and came out black
+  // plain foam: the street's own toonMaterial expects attributes (aMat, aUv) these shapes don't have
   const m = new THREE.MeshToonMaterial({ color: FOAM });
   const g = new THREE.Group();
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.06, 4, 24), m);
@@ -179,6 +180,7 @@ function makeSplash(): Splash {
     return { m: d, v: new THREE.Vector3() };
   });
   g.visible = false;
+  noInk.add(g); // a few pixels of foam would be all outline: white, with no line round it
   return { g, ring, drops, t: SPLASH };
 }
 
@@ -202,6 +204,7 @@ export function Sitters({ material, body }: { material: THREE.Material; body: Ma
     [material, body],
   );
   const splashes = useMemo(() => Array.from({ length: 3 }, makeSplash), []);
+  useEffect(() => () => splashes.forEach((sp) => noInk.delete(sp.g)), [splashes]);
   useEffect(() => () => list.forEach((s) => s.a.dispose()), [list]);
   const clock = useRef(0);
 

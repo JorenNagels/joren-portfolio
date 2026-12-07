@@ -280,6 +280,12 @@ export function reflectionMaterial(water: number) {
 
 /* ---------------- The ink pass ---------------- */
 
+/**
+ * Things the ink lines must leave alone: StreetScene hides them while it draws normals and depth. Small bits like
+ * a splash's drops are only a few pixels across, so the line round them would cover them and they came out black.
+ */
+export const noInk = new Set<THREE.Object3D>();
+
 export function inkPass() {
   const mat = new THREE.ShaderMaterial({
     uniforms: {
