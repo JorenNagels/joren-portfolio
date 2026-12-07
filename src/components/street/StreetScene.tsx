@@ -20,7 +20,7 @@ import { streetCopy } from './copy';
 import { type Framing, type Line, paintBoard, placeBoard, skyBoard, split2 } from './skyBoard';
 import { type RGB, skyAt } from './sky';
 import { stage } from './stage';
-import { inkPass, reflectionMaterial, toonMaterial, uniforms, waterMaterial } from './toon';
+import { inkPass, noInk, reflectionMaterial, toonMaterial, uniforms, waterMaterial } from './toon';
 import { type World, world } from './world';
 
 export type StreetState = {
@@ -965,6 +965,8 @@ function Scene({ town, state, locale, dpr, onOpen, onSlow, onLost, onReady }: { 
     // The mirror image is only colour under the water; it must not get outlines of its own.
     if (mirror.current) mirror.current.visible = false;
     for (const b of Object.values(boards)) b.mesh.visible = false;
+    const inked = [...noInk].filter((o) => o.visible);
+    for (const o of inked) o.visible = false;
     scene.overrideMaterial = normals;
     gl.setRenderTarget(targets.normal);
     gl.clear();
@@ -976,6 +978,7 @@ function Scene({ town, state, locale, dpr, onOpen, onSlow, onLost, onReady }: { 
     scene.matrixWorldAutoUpdate = true;
     scene.overrideMaterial = null;
     if (mirror.current) mirror.current.visible = true;
+    for (const o of inked) o.visible = true;
     // the words get lines round their letters, not round the boards they are painted on (see skyBoard.ts)
     const auto = gl.autoClear;
     gl.autoClear = false;

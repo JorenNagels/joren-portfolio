@@ -80,7 +80,7 @@ function Plain({ l }: { l: Locale }) {
           {p.detail && <p className="mt-2">{p.detail[l]}</p>}
           <p className="mt-2 text-muted">{p.stack.join(', ')}</p>
           <p className="mt-2 flex gap-4">
-            {p.links.map((x) => <a key={x.href} href={x.href} className="underline">{x.label[l]}</a>)}
+            {p.links.map((x) => <a key={x.href} href={x.href} target="_blank" rel="noopener noreferrer" className="underline">{x.label[l]}</a>)}
           </p>
         </section>
       ))}
@@ -93,7 +93,7 @@ function Plain({ l }: { l: Locale }) {
       <h2 className="mt-16 text-2xl font-semibold">{ui.contact.title[l]}</h2>
       <p className="mt-4"><a href={`mailto:${person.email}`} className="text-3xl underline">{person.email}</a></p>
       <p className="mt-4 flex gap-6">
-        <a href={person.github} className="underline">GitHub</a>
+        <a href={person.github} target="_blank" rel="noopener noreferrer" className="underline">GitHub</a>
         <Link href={`/${l}/cv/`} className="underline">{ui.contact.cv[l]}</Link>
       </p>
     </div>

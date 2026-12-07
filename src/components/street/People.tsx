@@ -1,12 +1,14 @@
 'use client';
 
-import { useFrame } from '@react-three/fiber';
+import { type ThreeEvent, useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { type Actor, actor, hipsIn, type Move, pace } from './actor';
 import type { Made } from './character';
 import { sitterSpots } from './folk';
-import { BRIDGE, FAR, QUAY } from './houses';
+import { splash } from '../ambience';
+import { BRIDGE, FAR, QUAY, WATER } from './houses';
+import { noInk } from './toon';
 
 // The people on the quays: each one an actor (actor.ts) with hand-made animations. They walk at the speed
 // their walk was made for, so the feet stay where they land; now and then someone stops, turns to the
@@ -158,6 +160,33 @@ export function seatActor(a: Actor, seat: THREE.Vector3, turn: number, material:
   a.mesh.position.copy(seat).add(back).add(new THREE.Vector3(0, 0.085 * a.size, 0)).sub(h.applyAxisAngle(new THREE.Vector3(0, 1, 0), turn));
 }
 
+/** One splash: a ring that spreads over the water and drops thrown up around it, all shrinking away. */
+type Drop = { m: THREE.Mesh; v: THREE.Vector3 };
+type Splash = { g: THREE.Group; ring: THREE.Mesh; drops: Drop[]; t: number };
+const FOAM = '#f6f4ec';
+const SPLASH = 1.6; // seconds a splash lasts
+
+function makeSplash(): Splash {
+  // plain foam: the street's own toonMaterial expects attributes (aMat, aUv) these shapes don't have
+  const m = new THREE.MeshToonMaterial({ color: FOAM });
+  const g = new THREE.Group();
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.06, 4, 24), m);
+  ring.rotation.x = -Math.PI / 2;
+  g.add(ring);
+  const ball = new THREE.IcosahedronGeometry(0.07, 0);
+  const drops = Array.from({ length: 14 }, () => {
+    const d = new THREE.Mesh(ball, m);
+    g.add(d);
+    return { m: d, v: new THREE.Vector3() };
+  });
+  g.visible = false;
+  return { g, ring, drops, t: SPLASH };
+}
+
+/** The Easter egg: click someone sitting on the quay and they tip forward into the river, then climb back on. */
+type Fall = { t: number; v: THREE.Vector3; pitch: number; wet: number };
+const FALL_BACK = 6; // seconds until they are back on the edge
+
 /** People sitting on the edge of both quays, legs over the water. Some talk to the one beside them; all look about. */
 export function Sitters({ material, body }: { material: THREE.Material; body: Made }) {
   const list = useMemo(
@@ -167,22 +196,104 @@ export function Sitters({ material, body }: { material: THREE.Material; body: Ma
         const move: Move = i % 3 === 1 ? 'Sitting_Talking_Loop' : 'Sitting_Idle_Loop';
         a.play(move, 0, (i * 0.37) % 1);
         seatActor(a, new THREE.Vector3(sp.x, 0.09, sp.z), sp.turn, material);
-        return { a, talk: move === 'Sitting_Talking_Loop', seed: i * 2.1 };
+        // yaw first, then the forward tip of a fall about their own shoulders' axis
+        a.mesh.rotation.order = 'YXZ';
+        return { a, move, talk: move === 'Sitting_Talking_Loop', seed: i * 2.1, sp, home: a.mesh.position.clone(), fall: null as Fall | null, pop: 1 };
       }),
     [material, body],
   );
+  const splashes = useMemo(() => Array.from({ length: 3 }, makeSplash), []);
+  // a few pixels of foam would be all outline: white, with no line round it. Added here, not in makeSplash, so
+  // React's mount, unmount, mount in development leaves them in.
+  useEffect(() => {
+    splashes.forEach((sp) => noInk.add(sp.g));
+    return () => splashes.forEach((sp) => noInk.delete(sp.g));
+  }, [splashes]);
   useEffect(() => () => list.forEach((s) => s.a.dispose()), [list]);
   const clock = useRef(0);
+
+  const push = (i: number) => {
+    const s = list[i];
+    if (s.fall || s.pop < 1) return;
+    // forward is the way they face, out over the water
+    const out = new THREE.Vector3(Math.sin(s.sp.turn), 0, Math.cos(s.sp.turn));
+    s.fall = { t: 0, v: out.multiplyScalar(1.3).setY(1.6), pitch: 0, wet: -1 };
+    s.a.play('Idle_Loop', 0.25);
+    s.talk = false;
+  };
+
+  const throwSplash = (at: THREE.Vector3) => {
+    const sp = splashes.reduce((a, b) => (b.t > a.t ? b : a));
+    sp.t = 0;
+    sp.g.position.set(at.x, WATER + 0.02, at.z);
+    sp.g.visible = true;
+    sp.drops.forEach((d, k) => {
+      const a = (k / sp.drops.length) * Math.PI * 2 + Math.random() * 0.4;
+      const r = 0.8 + Math.random() * 1.2;
+      d.v.set(Math.cos(a) * r, 2.6 + Math.random() * 2.2, Math.sin(a) * r);
+      d.m.position.set(0, 0, 0);
+    });
+    splash();
+  };
+
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
     const t = (clock.current += dt);
     const eye = state.camera.position.x;
     for (const s of list) {
       const m = s.a.mesh;
-      m.visible = m.position.x > eye - 20;
+      const f = s.fall;
+      if (f) {
+        f.t += dt;
+        if (f.wet < 0) {
+          // through the air: tipping forward, head first
+          f.v.y -= 9.8 * dt;
+          f.pitch = Math.min(f.pitch + 3.2 * dt, 2.2);
+          if (m.position.y + 0.6 * s.a.size < WATER) {
+            f.wet = f.t;
+            throwSplash(m.position);
+          }
+        } else {
+          // under: the water slows them, and they are gone
+          f.v.multiplyScalar(Math.exp(-5 * dt));
+          f.v.y -= 2 * dt;
+          if (f.t - f.wet > 0.8) m.visible = false;
+        }
+        m.position.addScaledVector(f.v, dt);
+        m.rotation.x = f.pitch;
+        if (f.t > FALL_BACK) {
+          // climbed out somewhere out of sight, and back on the edge as if nothing happened
+          s.fall = null;
+          m.position.copy(s.home);
+          m.rotation.x = 0;
+          s.a.play(s.move, 0.01);
+          s.talk = s.move === 'Sitting_Talking_Loop';
+          s.pop = 0;
+        }
+      }
+      if (s.pop < 1) {
+        s.pop = Math.min(1, s.pop + dt / 0.45);
+        const k = 1 - Math.pow(1 - s.pop, 3);
+        m.scale.setScalar(s.a.size * (0.001 + k * (1 + 0.12 * Math.sin(k * Math.PI))));
+      }
+      if (!f || f.wet < 0 || f.t - f.wet <= 0.8) m.visible = m.position.x > eye - 20;
       if (!m.visible) continue;
       s.a.update(dt, false);
-      if (!s.talk) s.a.look(0.5 * glance(t * (0.21 + (s.seed % 4) * 0.04) + s.seed));
+      if (!s.talk && !f) s.a.look(0.5 * glance(t * (0.21 + (s.seed % 4) * 0.04) + s.seed));
+    }
+    for (const sp of splashes) {
+      if (sp.t >= SPLASH) continue;
+      sp.t = Math.min(SPLASH, sp.t + dt);
+      const k = sp.t / SPLASH;
+      sp.ring.scale.setScalar(0.4 + 2.2 * Math.sqrt(k));
+      sp.ring.scale.z = 1 - k; // thinner as it spreads
+      for (const d of sp.drops) {
+        d.v.y -= 9.8 * dt;
+        d.m.position.addScaledVector(d.v, dt);
+        d.m.visible = d.m.position.y > -0.05;
+        d.m.scale.setScalar(1 - 0.6 * k);
+      }
+      if (sp.t >= SPLASH) sp.g.visible = false;
     }
   });
   return (
@@ -190,7 +301,24 @@ export function Sitters({ material, body }: { material: THREE.Material; body: Ma
       {list.map((s, i) => (
         <primitive key={i} object={s.a.mesh} />
       ))}
+      {/* what a click finds: a plain box round each sitter, never drawn, cheaper and surer to hit than a skinned body */}
+      {list.map((s, i) => (
+        <mesh
+          key={`hit${i}`}
+          visible={false}
+          position={[s.sp.x, 0.45, s.sp.z + 0.1 * s.sp.bank]}
+          onClick={(e: ThreeEvent<MouseEvent>) => {
+            e.stopPropagation();
+            if (e.delta > 6) return;
+            push(i);
+          }}
+        >
+          <boxGeometry args={[0.6, 1.1, 0.9]} />
+        </mesh>
+      ))}
+      {splashes.map((sp, i) => (
+        <primitive key={`splash${i}`} object={sp.g} />
+      ))}
     </group>
   );
 }
-
