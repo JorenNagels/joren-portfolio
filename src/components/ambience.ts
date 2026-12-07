@@ -198,3 +198,24 @@ export function setAmbienceVolume(v: number) {
   bus.gain.cancelScheduledValues(ctx.currentTime);
   bus.gain.setTargetAtTime(level, ctx.currentTime, 0.05);
 }
+
+/** A splash: a burst of filtered noise, falling in pitch as it dies away. Silent while the sound is off. */
+export function splash() {
+  if (!started || ctx.state !== 'running') return;
+  const len = 0.9;
+  const buf = ctx.createBuffer(1, Math.round(ctx.sampleRate * len), ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2.5);
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  const f = ctx.createBiquadFilter();
+  f.type = 'bandpass';
+  f.Q.value = 0.7;
+  const t = ctx.currentTime;
+  f.frequency.setValueAtTime(2400, t);
+  f.frequency.exponentialRampToValueAtTime(500, t + len);
+  const g = ctx.createGain();
+  g.gain.value = 2.2;
+  src.connect(f).connect(g).connect(bus);
+  src.start(t);
+}

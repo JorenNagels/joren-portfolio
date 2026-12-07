@@ -52,8 +52,8 @@ export default async function CvPage({ params }: { params: Promise<{ locale: Loc
               <li><a href={`mailto:${person.email}`}>{person.email}</a></li>
               {/* Filled in by the PDF export; stays hidden (and empty) on the public site. */}
               <li data-private-row hidden><span data-private="phone" /></li>
-              <li><a href={person.github}>github.com/JorenNagels</a></li>
-              <li><a href={person.site}>{person.site.replace('https://', '')}</a></li>
+              <li><a href={person.github} target="_blank" rel="noopener noreferrer">github.com/JorenNagels</a></li>
+              <li><a href={person.site} target="_blank" rel="noopener noreferrer">{person.site.replace('https://', '')}</a></li>
             </ul>
           </div>
         </header>
@@ -90,7 +90,7 @@ export default async function CvPage({ params }: { params: Promise<{ locale: Loc
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                     <h3 className="font-semibold">
                       {p.name}{' '}
-                      <a href={p.links[0].href} className="font-normal text-blue">{p.links[0].href.replace(/^https:\/\/(github\.com\/)?/, '')}</a>
+                      <a href={p.links[0].href} target="_blank" rel="noopener noreferrer" className="font-normal text-blue">{p.links[0].href.replace(/^https:\/\/(github\.com\/)?/, '')}</a>
                     </h3>
                     <span className="text-[11.5px] tabular-nums text-muted">{p.year}</span>
                   </div>

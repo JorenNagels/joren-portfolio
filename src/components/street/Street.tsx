@@ -501,7 +501,9 @@ export function Street({ locale: l }: { locale: Locale }) {
 function Social({ href, children, internal, label }: { href: string; children: React.ReactNode; internal?: boolean; label?: string }) {
   const cls = `inline-block rounded-full [text-shadow:none] bg-[#f4f0e4] py-2.5 text-[#25262f] shadow-[0_3px_0_#25262f] ring-[1.5px] ring-[#25262f] transition-transform hover:-translate-y-0.5 active:translate-y-0.5 active:shadow-[0_1px_0_#25262f] ${label ? 'px-3' : 'px-5'}`;
   const a = { className: cls, 'aria-label': label, title: label };
-  return <li>{internal ? <Link href={href} {...a}>{children}</Link> : <a href={href} {...a}>{children}</a>}</li>;
+  // other sites open in a new tab, so the street is still there to come back to; mail opens the mail app as usual
+  const away = href.startsWith('http') ? { target: '_blank', rel: 'noopener noreferrer' } : {};
+  return <li>{internal ? <Link href={href} {...a}>{children}</Link> : <a href={href} {...a} {...away}>{children}</a>}</li>;
 }
 
 // The GitHub and LinkedIn marks, as each of them publishes it.
@@ -815,7 +817,7 @@ function ProjectPanel({ id, l }: { id: string; l: Locale }) {
       <p className="mt-5 text-sm text-[#76736a]">{p.stack.join(', ')}</p>
       <p className="mt-6 flex flex-wrap gap-x-6 gap-y-2">
         {p.links.map((x) => (
-          <a key={x.href} href={x.href} className="underline">{x.label[l]} ↗</a>
+          <a key={x.href} href={x.href} target="_blank" rel="noopener noreferrer" className="underline">{x.label[l]} ↗</a>
         ))}
       </p>
     </article>
