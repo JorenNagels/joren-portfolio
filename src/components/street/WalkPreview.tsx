@@ -3,18 +3,19 @@
 import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
 import type { Locale } from '@/content/types';
-import type { Move } from './actor';
 
 const WalkScene = dynamic(() => import('./WalkScene'), { ssr: false });
 
 export type View = 'side' | 'three' | 'front' | 'face';
+export type Move = 'walk' | 'stand' | 'talk' | 'wave' | 'sit' | 'gull' | 'fly';
 const MOVES: [Move, { nl: string; en: string }][] = [
-  ['Walk_Loop', { nl: 'Wandelen', en: 'Walk' }],
-  ['Walk_Formal_Loop', { nl: 'Rustig wandelen', en: 'Calm walk' }],
-  ['Idle_Loop', { nl: 'Staan', en: 'Stand' }],
-  ['Idle_Talking_Loop', { nl: 'Praten', en: 'Talk' }],
-  ['Sitting_Idle_Loop', { nl: 'Zitten', en: 'Sit' }],
-  ['Sitting_Talking_Loop', { nl: 'Zittend praten', en: 'Sit and talk' }],
+  ['walk', { nl: 'Wandelen', en: 'Walk' }],
+  ['stand', { nl: 'Staan', en: 'Stand' }],
+  ['talk', { nl: 'Praten', en: 'Talk' }],
+  ['wave', { nl: 'Zwaaien', en: 'Wave' }],
+  ['sit', { nl: 'Zitten', en: 'Sit' }],
+  ['gull', { nl: 'Meeuw', en: 'Gull' }],
+  ['fly', { nl: 'Vliegende meeuw', en: 'Gull flying' }],
 ];
 const VIEWS: [View, { nl: string; en: string }][] = [
   ['side', { nl: 'Zij', en: 'Side' }],
@@ -31,10 +32,10 @@ const chip = (on: boolean) => `rounded-full px-3 py-1.5 ${on ? 'bg-[#25262f] tex
 
 export function WalkPreview({ locale: l }: { locale: Locale }) {
   const [seed, setSeed] = useState(1);
-  const [move, setMove] = useState<Move>('Walk_Loop');
+  const [move, setMove] = useState<Move>('walk');
   const [view, setView] = useState<View>('side');
   const [slow, setSlow] = useState(false);
-  // ?seed=3&move=Idle_Loop&view=front&slow=1, for screenshots
+  // ?seed=3&move=stand&view=front&slow=1, for screenshots
   useEffect(() => {
     const q = new URLSearchParams(location.search);
     if (q.get('seed')) setSeed(Number(q.get('seed')));

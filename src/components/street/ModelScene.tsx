@@ -3,12 +3,13 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { dais } from './character';
-import { loadBody } from './actor';
-import type { Made } from './character';
+import { type Kits, loadKits } from './crowd';
 import { Crew } from './Crew';
-import { kayak, standing, tourBoat } from './folk';
+import { kayak, tourBoat } from './folk';
+import { paint } from './houses';
+import { look, Person } from './person';
 import { inkPass, toonMaterial } from './toon';
+import { Folk, FolkCrowd } from './Townsfolk';
 
 // A line-up of the people from the street (the same seeds as the walkers), under the street's daylight and
 // drawn with the same passes: colour, normals and depth, then the ink lines.
@@ -23,10 +24,10 @@ function Scene({ close }: { close: boolean }) {
   const material = useMemo(toonMaterial, []);
   // ?v=boats: a tour boat and a kayak with their crews, moving, to check the animation
   const boats = useMemo(() => (new URLSearchParams(location.search).get('v') === 'boats' ? [tourBoat(3, { len: 9, hull: '#c45a3d', trim: '#f4f1e6' }), kayak(5, '#e6c15a')] : null), []);
-  const [body, setBody] = useState<Made>();
-  useEffect(() => void (boats && loadBody().then(setBody)), [boats]);
-  const bodies = useMemo(() => (boats ? [] : Array.from({ length: COUNT }, (_, i) => standing(i + 1))), [boats]);
-  const stand = useMemo(dais, []);
+  const [kits, setKits] = useState<Kits>();
+  useEffect(() => void loadKits().then(setKits), []);
+  const folk = useMemo(() => kits && new Folk(kits.people), [kits]);
+  const stand = useMemo(() => paint(new THREE.CylinderGeometry(0.36, 0.38, 0.04, 48).translate(0, -0.02, 0), '#d9cfb3'), []);
   const ink = useMemo(inkPass, []);
   const normals = useMemo(() => new THREE.MeshNormalMaterial(), []);
   const targets = useMemo(() => {
@@ -39,14 +40,28 @@ function Scene({ close }: { close: boolean }) {
   const buf = useMemo(() => new THREE.Vector2(), []);
   const portrait = size.height > size.width;
   const cols = portrait ? 3 : 6;
-  const rows = Math.max(1, bodies.length / cols);
-  const spots: [number, number][] = bodies.map((_, i) => [((i % cols) - (cols - 1) / 2) * GAP, -Math.floor(i / cols) * 2.0]);
+  const rows = Math.max(1, (boats ? 0 : COUNT) / cols);
+  const spots = useMemo(() => (boats ? [] : Array.from({ length: COUNT }, (_, i): [number, number] => [((i % cols) - (cols - 1) / 2) * GAP, -Math.floor(i / cols) * 2.0])), [boats, cols]);
+  const lineup = useMemo(
+    () =>
+      folk
+        ? spots.map(([x, y], i) => {
+            const clothes = look(i + 1);
+            const person = new Person(folk.kit.bones, clothes.size, i + 1);
+            person.put(x, 0, -0.3, y);
+            return { look: clothes, person };
+          })
+        : [],
+    [folk, spots],
+  );
+  useEffect(() => folk?.add(lineup), [folk, lineup]);
 
   useEffect(() => {
     if (sun.current) scene.add(sun.current.target);
   }, [scene]);
 
-  useFrame(() => {
+  useFrame((_, delta) => {
+    for (const m of lineup) m.person.step(Math.min(delta, 0.05));
     const aspect = size.width / size.height;
     const c = boats ? new THREE.Vector3(0, 1.2, 0) : close ? new THREE.Vector3(spots[1][0], 1.45, 0) : new THREE.Vector3(0, 0.86 - (rows - 1), 0);
     const w = boats ? 10 : close ? 3 * GAP : cols * GAP + 0.3;
@@ -108,15 +123,15 @@ function Scene({ close }: { close: boolean }) {
       {boats?.map((b, i) => (
         <group key={i} position={i ? [-1, 0.1, 2.2] : [0, 0, -1]} rotation-y={i ? -0.5 : 0.35}>
           <mesh geometry={b.g} material={material} castShadow receiveShadow />
-          {body && <Crew crew={b.crew} material={material} body={body} />}
+          {folk && <Crew crew={b.crew} folk={folk} material={material} />}
         </group>
       ))}
       {spots.map(([x, y], i) => (
         <group key={i} position={[x, y, 0]}>
-          <mesh geometry={bodies[i]} material={material} rotation-y={-0.3} castShadow receiveShadow />
           <mesh geometry={stand} material={material} receiveShadow />
         </group>
       ))}
+      {folk && <FolkCrowd folk={folk} near={99} />}
     </>
   );
 }

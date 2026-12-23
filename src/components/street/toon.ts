@@ -87,106 +87,6 @@ const DETAIL = /* glsl */ `
     }
     return col * (1.0 + tint) * (1.0 - ink * 0.42);
   }
-
-  // Cloth and hair (aMat 8 and up). These are drawn in the piece's own coordinates, metres along its surface,
-  // so the pattern moves with whoever wears it. Same rule as above: gone before it gets finer than a pixel.
-  float fFade(vec2 q) { vec2 w = fwidth(q); return 1.0 - smoothstep(0.22, 0.5, max(w.x, w.y)); }
-  float fBand(float q, float h) { float w = fwidth(q) * 0.75; return 1.0 - smoothstep(h - w, h + w, abs(fract(q) - 0.5)); }
-  vec3 fabric(vec3 col, vec2 uv, float mat) {
-    float dark = 0.0;
-    float light = 0.0;
-    if (mat < 8.5) {
-      // knit: ribs
-      float q = uv.x / 0.03;
-      dark = fBand(q, 0.16) * 0.22 * fFade(vec2(q));
-    } else if (mat < 9.5) {
-      // checks: broad darker bands both ways, a thin light thread between them
-      vec2 q = uv / 0.12;
-      dark = (fBand(q.x, 0.2) + fBand(q.y, 0.2)) * 0.17 * fFade(q * 2.5);
-      light = max(fBand(q.x + 0.5, 0.04), fBand(q.y + 0.5, 0.04)) * 0.4 * fFade(q * 8.0);
-    } else if (mat < 10.5) {
-      // denim: washed, lighter down the length of the leg
-      dark = (dNoise(uv * vec2(20.0, 5.0)) - 0.4) * 0.26 * fFade(uv * 20.0);
-    } else if (mat < 11.5) {
-      // dots
-      vec2 q = uv / 0.06;
-      float f = fFade(q * 1.6);
-      float w = max(fwidth(q.x), fwidth(q.y));
-      q.x += 0.5 * mod(floor(q.y), 2.0);
-      light = (1.0 - smoothstep(0.27 - w, 0.27 + w, length(fract(q) - 0.5))) * f * 0.9;
-    } else if (mat < 12.5) {
-      // hair: strands
-      float q = uv.x / 0.022;
-      dark = (dNoise(vec2(q, 0.5)) - 0.4) * 0.42 * fFade(vec2(q));
-    } else if (mat < 13.5) {
-      // herringbone
-      vec2 q = uv / 0.06;
-      dark = fBand(q.y * 2.0 + abs(fract(q.x) - 0.5) * 2.0, 0.2) * 0.22 * fFade(q * 3.0);
-    } else if (mat < 14.5) {
-      // corduroy
-      float q = uv.x / 0.024;
-      dark = fBand(q, 0.2) * 0.2 * fFade(vec2(q));
-    } else if (mat > 15.5 && mat < 17.5) {
-      // a face on the front of the head (16 smiles, 17 does not). uv runs once round the head and from chin to crown;
-      // f is in metres from the middle of the face.
-      vec2 f = vec2((uv.x - 0.25) * 1.1, (uv.y - 0.5) * 0.583);
-      float ax = abs(f.x);
-      float px = max(fwidth(f.x), fwidth(f.y));
-      float thin = 1.0 - smoothstep(0.007, 0.016, px); // brows and mouth go before they turn into specks
-      float blush = (1.0 - smoothstep(0.016, 0.042, length(vec2(ax - 0.1, f.y + 0.042)))) * 0.42;
-      float nose = (1.0 - smoothstep(0.006, 0.016, length(vec2(f.x - 0.004, f.y + 0.028)))) * 0.16 * thin;
-      float eye = 1.0 - smoothstep(1.0 - px / 0.02, 1.0 + px / 0.02, length(vec2(ax - 0.064, f.y - 0.012) / vec2(0.02, 0.029)));
-      float shine = (1.0 - smoothstep(0.004, 0.007, length(vec2(ax - 0.058, f.y - 0.022)))) * thin;
-      float brow = (1.0 - smoothstep(0.022, 0.03, abs(ax - 0.066))) * (1.0 - smoothstep(0.0055 - px, 0.0055 + px, abs(f.y - 0.062 + (ax - 0.066) * 0.3))) * thin;
-      float curve = mat < 16.5 ? 9.0 * f.x * f.x : 0.0;
-      float mouth = (1.0 - smoothstep(0.028, 0.036, ax)) * (1.0 - smoothstep(0.0055 - px, 0.0055 + px, abs(f.y + 0.086 - curve))) * thin;
-      col = mix(col, vec3(0.76, 0.2, 0.14), blush);
-      col *= 1.0 - nose;
-      col = mix(col, vec3(0.24, 0.05, 0.04), mouth);
-      col = mix(col, col * 0.3, brow);
-      col = mix(col, vec3(0.02, 0.02, 0.03), eye);
-      return mix(col, vec3(1.0), shine * eye);
-    } else if (mat > 17.5) {
-      // 18 to 21: the face of the figures, drawn on a thin copy of the front of the head. uv is in metres from
-      // the point between the eyes. Flat shapes in the manner of Messenger: heavy lids, straight brows, a
-      // shadow beside the nose and a short mouth. 19 and 21 smile, 20 and 21 wear glasses.
-      float variant = mat - 18.0;
-      float smile = step(0.5, mod(variant + 0.25, 2.0));
-      float specs = step(1.5, variant);
-      vec2 f = uv;
-      float ax = abs(f.x);
-      float px = max(fwidth(f.x), fwidth(f.y));
-      float thin = 1.0 - smoothstep(0.0025, 0.007, px);
-      vec2 e = vec2(ax - 0.041, f.y);
-      float lidY = 0.0095 - 9.0 * e.x * e.x - 0.12 * max(e.x - 0.008, 0.0);
-      float almond = length(e / vec2(0.0135, 0.0165));
-      float eye = (1.0 - smoothstep(1.0 - px / 0.014, 1.0 + px / 0.014, almond)) * (1.0 - smoothstep(lidY - px, lidY + px, f.y));
-      float lid = (1.0 - smoothstep(0.0028 - px, 0.0028 + px, abs(f.y - lidY))) * smoothstep(-0.018, -0.014, e.x) * (1.0 - smoothstep(0.02, 0.024, e.x));
-      float bt = 0.0035 + 0.0025 * (1.0 - smoothstep(0.02, 0.064, ax));
-      float brow = (1.0 - smoothstep(bt - px, bt + px, abs(f.y - 0.033 - 0.11 * (ax - 0.022)))) * smoothstep(0.016, 0.02, ax) * (1.0 - smoothstep(0.06, 0.066, ax)) * thin;
-      float nose = (1.0 - smoothstep(0.6, 1.0, length((f - vec2(0.007, -0.04)) / vec2(0.006, 0.013)))) * 0.2;
-      float mw = 0.016 + 0.004 * smile;
-      float mouth = (1.0 - smoothstep(mw - 0.004, mw, ax)) * (1.0 - smoothstep(0.0022 - px, 0.0022 + px, abs(f.y + 0.071 - smile * 0.004 - (4.0 + 26.0 * smile) * f.x * f.x))) * thin;
-      // glasses: two rounded frames and a bridge
-      vec2 g = abs(vec2(ax - 0.042, f.y + 0.001)) - vec2(0.013, 0.008);
-      float frame = length(max(g, 0.0)) + min(max(g.x, g.y), 0.0) - 0.008;
-      float glasses = specs * thin * max(1.0 - smoothstep(0.0016 - px, 0.0016 + px, abs(frame)), (1.0 - smoothstep(0.019, 0.021, ax)) * (1.0 - smoothstep(0.0015 - px, 0.0015 + px, abs(f.y - 0.005))));
-      float lip = (1.0 - smoothstep(0.5, 1.0, length((f - vec2(0.0, -0.079)) / vec2(0.01, 0.004)))) * 0.1;
-      float blush = (1.0 - smoothstep(0.004, 0.02, length(vec2(ax - 0.058, f.y + 0.03)))) * 0.14;
-      vec3 ink = vec3(0.012, 0.009, 0.011); // linear and before the light, so it has to be this dark to read as black
-      col = mix(col, vec3(0.8, 0.32, 0.26), blush);
-      col *= 1.0 - nose - lip;
-      col = mix(col, vec3(0.16, 0.04, 0.035), mouth * 0.9);
-      col = mix(col, ink, brow * 0.92);
-      col = mix(col, ink, max(max(eye, lid * thin), glasses));
-      return col;
-    } else {
-      // stripes; far away they blend to the colour in between
-      float q = uv.y / 0.07;
-      light = mix(0.5, fBand(q, 0.25), fFade(vec2(q) * 1.2)) * 0.92;
-    }
-    return mix(col * (1.0 - dark), vec3(0.9, 0.87, 0.78), light);
-  }
 `;
 
 /** Vertex-coloured toon material; glass (aGlow > 0) lights up at night, some windows more than others. */
@@ -195,12 +95,12 @@ export function toonMaterial() {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aGlow;\nattribute float aMat;\nattribute vec2 aUv;\nvarying float vGlow;\nvarying float vMat;\nvarying vec2 vFab;\nvarying vec3 vWp;\nvarying vec3 vWn;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;\nvMat = aMat;\nvFab = aUv;')
+      .replace('#include <common>', '#include <common>\nattribute float aGlow;\nattribute float aMat;\nvarying float vGlow;\nvarying float vMat;\nvarying vec3 vWp;\nvarying vec3 vWn;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;\nvMat = aMat;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float uNight;\nvarying float vGlow;\nvarying float vMat;\nvarying vec2 vFab;\nvarying vec3 vWp;\nvarying vec3 vWn;\n${DETAIL}`)
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vMat > 7.5 ? fabric(diffuseColor.rgb, vFab, vMat) : detail(diffuseColor.rgb, vWp, normalize(vWn), vMat);')
+      .replace('#include <common>', `#include <common>\nuniform float uNight;\nvarying float vGlow;\nvarying float vMat;\nvarying vec3 vWp;\nvarying vec3 vWn;\n${DETAIL}`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = detail(diffuseColor.rgb, vWp, normalize(vWn), vMat);')
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
