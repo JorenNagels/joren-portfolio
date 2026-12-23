@@ -120,7 +120,7 @@ const A = PI / 5; // the arms are made this far out from the body
 
 type Arm = { swing: number; out: number; twist: number; bend: number; wrist: number };
 const arm = (): Arm => ({ swing: 0, out: 0.12, twist: 0, bend: 0.2, wrist: 0 });
-type Foot = { x: number; z: number; yaw: number; fx: number; fz: number; fyaw: number; up: boolean; u: number; dur: number; pitch: number; lift: number; stance: number };
+type Foot = { x: number; z: number; yaw: number; fx: number; fz: number; fyaw: number; up: boolean; u: number; dur: number; gap: number; pitch: number; lift: number; stance: number };
 export type Mood = 'stroll' | 'stand' | 'talk' | 'listen' | 'wave' | 'sit';
 
 export class Person {
@@ -152,6 +152,7 @@ export class Person {
   private t: number;
   private turn = 0;
   private walk = 0;
+  private striding = false;
   private w: Record<Mood, number> = { stroll: 0, stand: 1, talk: 0, listen: 0, wave: 0, sit: 0 };
   private feet: Foot[];
   private arms = [arm(), arm()];
@@ -179,7 +180,7 @@ export class Person {
     this.phase = r();
     this.t = r() * 100;
     this.own = { bounce: 0.75 + r() * 0.6, swing: 0.75 + r() * 0.5, cadence: 0.94 + r() * 0.12, hip: 0.6 + r() * 0.8, slouch: r() * 0.06, out: 0.1 + r() * 0.07 };
-    this.feet = [0, 1].map(() => ({ x: 0, z: 0, yaw: 0, fx: 0, fz: 0, fyaw: 0, up: false, u: 0, dur: 0.4, pitch: 0, lift: 0, stance: 0 }));
+    this.feet = [0, 1].map(() => ({ x: 0, z: 0, yaw: 0, fx: 0, fz: 0, fyaw: 0, up: false, u: 0, dur: 0.4, gap: 0, pitch: 0, lift: 0, stance: 0 }));
   }
   put(x: number, z: number, heading: number, y = 0) {
     Object.assign(this, { x, y, z, heading, wantHeading: heading });
@@ -208,6 +209,11 @@ export class Person {
     const o = s * (mix(0.092, 0.062, this.walk) + wide) * this.size;
     return { x: this.x + sin(hm) * v + cos(h) * o, z: this.z + cos(hm) * v - sin(h) * o, yaw: h + s * mix(0.2, 0.07, this.walk) };
   }
+  /** How far a foot is out to its own side of the other one, seen along `h`; below 0 the legs are crossed. */
+  private apart(i: number, x: number, z: number, h: number) {
+    const o = this.feet[1 - i];
+    return (i ? -1 : 1) * ((x - o.x) * cos(h) - (z - o.z) * sin(h));
+  }
   /** The speed that suits their legs, in m/s. */
   get pace() {
     return 0.98 * this.size * this.own.cadence;
@@ -218,11 +224,19 @@ export class Person {
     const t = (this.t += dt);
     const sit = this.mood === 'sit';
     // --- getting about
-    const push = clamp(this.wantSpeed - this.speed, -1.5 * dt, 1.1 * dt);
-    this.speed += push;
     const off = wrap(this.wantHeading - this.heading);
-    const rate = clamp(off * 2.6, -1.9, 1.9);
-    this.turn += clamp(rate - this.turn, -7 * dt, 7 * dt);
+    // short steps in a bend, and hardly any headway until they face the way they are going
+    const push = clamp(this.wantSpeed * mix(1, 0.3, ease((abs(off) - 0.25) / 0.9)) - this.speed, -1.5 * dt, 1.1 * dt);
+    this.speed += push;
+    const most = mix(1.7, 1.15, this.walk);
+    let rate = clamp(off * 2.6, -most, most);
+    // the hips only turn as far as the feet on the ground let them: less towards a foot than away from it
+    if (!sit)
+      feet.forEach((f, i) => {
+        const on = wrap(this.heading - f.yaw) * Math.sign(rate);
+        if (!f.up) rate *= ease(((rate > 0 === !i ? 0.5 : 0.8) - on) / 0.3);
+      });
+    this.turn += clamp(rate - this.turn, -9 * dt, 9 * dt);
     if (!sit) {
       this.heading += this.turn * dt;
       this.x += sin(this.heading) * this.speed * dt;
@@ -241,8 +255,14 @@ export class Person {
     const stride = clamp(1.12 - 0.22 * (v - 0.9), 0.86, 1.3) / own.cadence; // seconds for two steps
     const SW = 0.4;
     if (!sit) {
-      if (going) this.phase = (this.phase + dt / stride) % 1;
-      feet.forEach((f, i) => {
+      const inner = off > 0 ? 0 : 1; // the foot on the side they turn to goes first, and makes room for the other
+      if (going && v > 0.12) {
+        if (!this.striding) this.phase = feet[0].up ? 0.5 : feet[1].up ? 0 : inner * 0.5;
+        this.striding = true;
+        this.phase = (this.phase + dt / stride) % 1;
+      } else this.striding = false;
+      for (const i of [inner, 1 - inner]) {
+        const f = feet[i];
         const ph = (this.phase + i * 0.5) % 1;
         const other = feet[1 - i];
         if (!f.up) {
@@ -251,16 +271,27 @@ export class Person {
             far = hypot(f.x - h.x, f.z - h.z) / size,
             twist = abs(wrap(f.yaw - h.yaw));
           const due = going && ph < SW * 0.6 && v > 0.12;
-          const uneasy = !going || v <= 0.12 ? (far > 0.055 || twist > 0.38) && f.stance > 0.08 : far > 0.5;
-          if ((due || uneasy) && !other.up) Object.assign(f, { up: true, u: due ? ph / SW : 0, fx: f.x, fz: f.z, fyaw: f.yaw, dur: due ? SW * stride : 0.34 });
+          const uneasy = !going || v <= 0.12 ? (far > 0.055 || twist > 0.3) && f.stance > 0.08 : far > 0.5;
+          if ((due || uneasy) && !other.up) Object.assign(f, { up: true, u: 0, fx: f.x, fz: f.z, fyaw: f.yaw, dur: due ? (SW - ph) * stride : 0.34, gap: this.apart(i, f.x, f.z, this.heading) });
         }
         if (f.up) {
           f.u = min(1, f.u + dt / f.dur);
           // lands half a stand-time ahead of the body, so the body passes over it midway
-          const h = this.home(i, (1 - f.u) * f.dur + (going ? (1 - SW) * stride * 0.5 : 0));
+          const ahead = (1 - f.u) * f.dur + (going ? (1 - SW) * stride * 0.5 : 0);
+          const h = this.home(i, ahead);
           const e = ease(f.u);
+          // never across the other leg: neither where it lands nor on the way there
+          const clear = (0.118 + 0.035 * min(1, abs(this.turn))) * size,
+            s = i ? -1 : 1;
+          const h1 = this.heading + this.turn * ahead,
+            o1 = s * max(0, clear - this.apart(i, h.x, h.z, h1));
+          h.x += cos(h1) * o1;
+          h.z -= sin(h1) * o1;
           f.x = mix(f.fx, h.x, e);
           f.z = mix(f.fz, h.z, e);
+          const o2 = s * max(0, mix(min(f.gap, clear), clear, ease(f.u / 0.4)) - this.apart(i, f.x, f.z, this.heading));
+          f.x += cos(this.heading) * o2;
+          f.z -= sin(this.heading) * o2;
           f.yaw = f.fyaw + wrap(h.yaw - f.fyaw) * e;
           const long = clamp(hypot(h.x - f.fx, h.z - f.fz) / (0.6 * size));
           f.lift = sin(PI * f.u ** 0.8) * mix(0.028, 0.05, long);
@@ -276,7 +307,7 @@ export class Person {
           const strike = -0.36 * (1 - ease(f.stance / 0.13)) * clamp(v / 0.8);
           f.pitch = strike < -0.005 ? strike : 0.8 * ease((back - 0.1) / 0.27);
         }
-      });
+      }
     }
 
     // --- the body over them
