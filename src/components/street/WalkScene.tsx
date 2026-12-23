@@ -3,25 +3,32 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { actor, loadBody, type Move, pace } from './actor';
-import type { Made } from './character';
+import { Crowd, type Kits, loadKits } from './crowd';
+import { type Act, gullLook, GullRig, LASTS } from './gullRig';
 import { paint } from './houses';
+import { look, Person } from './person';
 import { inkPass, toonMaterial } from './toon';
-import type { View } from './WalkPreview';
+import type { Move, View } from './WalkPreview';
 
-// One person on a long cobbled street, the camera keeping pace beside them. The cobbles show at once
+// One person, or the gull, on a long cobbled street, the camera keeping pace beside them. The cobbles show at once
 // whether a foot slides.
 
 const FOV = 30;
-const WALKS: Move[] = ['Walk_Loop', 'Walk_Formal_Loop'];
+const ACTS: Act[] = ['peck', 'look', 'call', 'preen', 'ruffle'];
 
-function Scene({ seed, move, view, slow, body }: { seed: number; move: Move; view: View; slow: boolean; body?: Made }) {
+function Scene({ seed, move, view, slow, kits }: { seed: number; move: Move; view: View; slow: boolean; kits: Kits }) {
   const { gl, scene, camera } = useThree();
   const cam = camera as THREE.PerspectiveCamera;
   const material = useMemo(toonMaterial, []);
-  const speeds = useMemo(() => new Map(WALKS.map((m) => [m, pace(m, material)])), [material]);
-  const a = useMemo(() => actor(seed, material, undefined, body), [seed, material, body]);
-  useEffect(() => () => a.dispose(), [a]);
+  const bird = move === 'gull' || move === 'fly';
+  const one = useMemo(() => {
+    const kit = bird ? kits.gull : kits.people;
+    const clothes = bird ? gullLook : look(seed);
+    const who = bird ? new GullRig(kit.bones) : new Person(kit.bones, clothes.size, seed);
+    if (who instanceof Person) who.put(0, 0, Math.PI / 2);
+    return { who, crowd: new Crowd(kit, [clothes], 99) };
+  }, [seed, bird, kits]);
+  useEffect(() => () => one.crowd.dispose(), [one]);
   const ground = useMemo(() => paint(new THREE.PlaneGeometry(2000, 8).rotateX(-Math.PI / 2).translate(990, 0, 0), '#cfc6b0', 0, 7), []);
   const ink = useMemo(inkPass, []);
   const normals = useMemo(() => new THREE.MeshNormalMaterial(), []);
@@ -33,28 +40,36 @@ function Scene({ seed, move, view, slow, body }: { seed: number; move: Move; vie
   }, []);
   const sun = useRef<THREE.DirectionalLight>(null);
   const buf = useMemo(() => new THREE.Vector2(), []);
-  const at = useRef({ x: 0, v: 0, cam: new THREE.Vector3() });
+  const at = useRef({ x: 0, t: 0, cam: new THREE.Vector3() });
 
-  useEffect(() => {
-    a.play(move, 0.4);
-  }, [a, move]);
   useEffect(() => {
     if (sun.current) scene.add(sun.current.target);
   }, [scene]);
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05) * (slow ? 0.25 : 1);
-    const walking = WALKS.includes(move);
-    const want = walking ? speeds.get(move)! * a.size : 0;
     const s = at.current;
-    s.v += THREE.MathUtils.clamp(want - s.v, -1.5 * dt, 1.5 * dt);
-    s.x += s.v * dt;
-    if (s.x > 900) s.x = 0;
-    a.mesh.position.set(s.x, 0, 0);
-    a.mesh.rotation.y = Math.PI / 2; // walking along +x
-    a.update(dt);
+    s.t += dt;
+    const { who, crowd } = one;
+    if (who instanceof Person) {
+      who.mood = move === 'walk' ? 'stroll' : move === 'gull' || move === 'fly' ? 'stand' : move;
+      who.y = move === 'sit' ? 0.5 : 0;
+      who.wantSpeed = move === 'walk' ? who.pace : 0;
+      if (who.x > 900) who.shift(-900);
+      s.x = who.x;
+    } else {
+      if (who.act === 'rest' ? who.at > LASTS.rest : who.at > LASTS[who.act]) who.play(who.act === 'rest' ? ACTS[Math.floor(s.t) % ACTS.length] : 'rest');
+      who.heading = Math.PI / 2;
+      who.air = move === 'fly' ? 1 : 0;
+      who.effort = move === 'fly' && Math.sin(s.t * 0.9) > -0.3 ? 1 : 0;
+      who.pos.set((s.x = move === 'fly' ? (s.x + 3.5 * dt) % 900 : 0), move === 'fly' ? 0.6 : 0, 0);
+    }
+    who.step(dt);
+    who.write(crowd.bones, 0);
+    crowd.show([1]);
+    const size = who instanceof Person ? who.size : 0.6;
 
-    const hip = new THREE.Vector3(s.x, (view === 'face' ? 1.42 : 0.85) * a.size, 0);
+    const hip = new THREE.Vector3(s.x, (view === 'face' ? 1.42 : 0.85) * size, 0);
     const off = { side: new THREE.Vector3(0, 0.25, 3.6), three: new THREE.Vector3(2.4, 0.45, 2.7), front: new THREE.Vector3(3.6, 0.25, 0.15), face: new THREE.Vector3(0.75, 0.05, 0.8) }[view];
     s.cam.copy(hip).add(off);
     cam.fov = FOV;
@@ -111,24 +126,16 @@ function Scene({ seed, move, view, slow, body }: { seed: number; move: Move; vie
         shadow-camera-near={1}
         shadow-camera-far={20}
       />
-      <primitive object={a.mesh} />
+      <primitive object={one.crowd.group} />
       <mesh geometry={ground} material={material} receiveShadow />
     </>
   );
 }
 
 export default function WalkScene(props: { seed: number; move: Move; view: View; slow: boolean }) {
-  // the body from Blender, unless ?code=1 asks for the one built in code
-  const [body, setBody] = useState<Made | undefined>();
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    if (new URLSearchParams(location.search).get('code')) return setReady(true);
-    loadBody().then((b) => {
-      setBody(b);
-      setReady(true);
-    });
-  }, []);
-  if (!ready) return null;
+  const [kits, setKits] = useState<Kits>();
+  useEffect(() => void loadKits().then(setKits), []);
+  if (!kits) return null;
   return (
     <Canvas
       className="!absolute inset-0"
@@ -137,7 +144,7 @@ export default function WalkScene(props: { seed: number; move: Move; view: View;
       gl={{ antialias: false, alpha: true, toneMapping: THREE.NoToneMapping }}
       camera={{ fov: FOV, near: 0.1, far: 200, position: [0, 1, 4] }}
     >
-      <Scene {...props} body={body} />
+      <Scene {...props} kits={kits} />
     </Canvas>
   );
 }

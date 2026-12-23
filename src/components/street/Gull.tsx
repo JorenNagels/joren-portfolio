@@ -1,12 +1,13 @@
 'use client';
 
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
-import { useMemo, useRef, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import * as THREE from 'three';
 import type { Poster } from './houses';
 import { MIDSTREAM } from './plan';
 import type { StreetState } from './StreetScene';
-import { toonMaterial } from './toon';
+import { Crowd, type Kit } from './crowd';
+import { type Act as Pose, gullLook, GullRig, LASTS } from './gullRig';
 
 // A gull that shows you the first poster. The first poster hangs a little ahead of where the boat sets off, at the
 // edge of the picture or just past it, so the gull flies in as you come down into the boat, across the view, and
@@ -19,96 +20,10 @@ import { toonMaterial } from './toon';
 // left alone altogether: the gull flies the same flights and the poster still swells, but nothing moves your view.
 
 const SIZE = 2.2; // a toy town's gull: twice as big as a real one, or the ink lines leave nothing of it from the boat
+const AHEAD = Math.PI / 2; // the flights below measure headings from +x, the gull is made facing +z
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 const easeInOut = (x: number) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-
-const cache = new Map<string, THREE.MeshToonMaterial>();
-function paint(color: string) {
-  if (!cache.has(color)) {
-    const m = toonMaterial();
-    m.vertexColors = false;
-    m.color.set(color);
-    cache.set(color, m);
-  }
-  return cache.get(color)!;
-}
-const WHITE = '#f6f4ec';
-const GREY = '#c3cbd0';
-const TIP = '#2f3236';
-const BEAK = '#e8b23a';
-const LEGS = '#d9894a';
-
-type Wing = { roll: THREE.Group; sweep: THREE.Group; outer: THREE.Group; s: number };
-type Bird = { root: THREE.Group; torso: THREE.Group; neck: THREE.Group; wings: Wing[]; legs: THREE.Group; meshes: THREE.Mesh[] };
-
-/** The gull, in metres, facing +x with its feet at the origin. */
-function build(): Bird {
-  const meshes: THREE.Mesh[] = [];
-  const mesh = (g: THREE.BufferGeometry, color: string, parent: THREE.Object3D, at: [number, number, number], scale?: [number, number, number]) => {
-    const m = new THREE.Mesh(g, paint(color));
-    m.position.set(...at);
-    if (scale) m.scale.set(...scale);
-    m.castShadow = true;
-    parent.add(m);
-    meshes.push(m);
-    return m;
-  };
-  const ball = new THREE.SphereGeometry(1, 14, 10);
-  const root = new THREE.Group();
-  // the torso turns about the hips: forward to peck, up to land
-  const torso = new THREE.Group();
-  torso.position.y = 0.09;
-  root.add(torso);
-  mesh(ball, WHITE, torso, [0, 0.08, 0], [0.2, 0.095, 0.09]);
-  // tail: grey on top, a dark tip
-  const tail = new THREE.Group();
-  tail.position.set(-0.17, 0.1, 0);
-  tail.rotation.z = 0.12;
-  torso.add(tail);
-  mesh(new THREE.BoxGeometry(0.12, 0.02, 0.08), WHITE, tail, [-0.05, 0, 0]);
-  mesh(new THREE.BoxGeometry(0.04, 0.022, 0.08), TIP, tail, [-0.12, 0, 0]);
-  // head
-  const neck = new THREE.Group();
-  neck.position.set(0.13, 0.13, 0);
-  torso.add(neck);
-  mesh(ball, WHITE, neck, [0.04, 0.05, 0], [0.065, 0.06, 0.055]);
-  const beak = mesh(new THREE.ConeGeometry(0.017, 0.075, 8), BEAK, neck, [0.135, 0.04, 0]);
-  beak.rotation.z = -Math.PI / 2;
-  // wings: they roll (flap) at the shoulder, sweep back to fold, and bend at the wrist
-  const wings = [-1, 1].map((s) => {
-    const roll = new THREE.Group();
-    roll.position.set(0.05, 0.13, s * 0.06);
-    torso.add(roll);
-    const sweep = new THREE.Group();
-    roll.add(sweep);
-    mesh(new THREE.BoxGeometry(0.15, 0.02, 0.27), GREY, sweep, [-0.02, 0, s * 0.135]);
-    const outer = new THREE.Group();
-    outer.position.set(0, 0, s * 0.27);
-    sweep.add(outer);
-    mesh(new THREE.BoxGeometry(0.11, 0.016, 0.2), GREY, outer, [-0.03, 0, s * 0.1]);
-    mesh(new THREE.BoxGeometry(0.08, 0.018, 0.1), TIP, outer, [-0.045, 0, s * 0.25]);
-    return { roll, sweep, outer, s };
-  });
-  // legs
-  const legs = new THREE.Group();
-  root.add(legs);
-  for (const s of [-1, 1]) {
-    mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.1, 6), LEGS, legs, [0, 0.05, s * 0.03]);
-    mesh(new THREE.BoxGeometry(0.05, 0.008, 0.03), LEGS, legs, [0.015, 0.004, s * 0.03]);
-  }
-  root.scale.setScalar(SIZE);
-  return { root, torso, neck, wings, legs, meshes };
-}
-
-/** Spreads the wings (open 1) or folds them along the back (open 0), flapping by `flap` radians up. */
-function wingPose(b: Bird, open: number, flap: number, bend: number) {
-  for (const w of b.wings) {
-    w.sweep.rotation.y = -w.s * (1.5 * (1 - open) + 0.12 * open);
-    w.roll.rotation.x = w.s * 0.9 * (1 - open) - w.s * flap * open;
-    w.outer.rotation.x = -w.s * bend * open;
-  }
-}
 
 /**
  * Where the camera should look, written here every frame and read by the camera (StreetScene.tsx): at the gull
@@ -124,10 +39,13 @@ const swell = (h: number) => {
 };
 
 type Flight = { curve: THREE.CatmullRomCurve3; dur: number; t: number; land: boolean; ease: (u: number) => number; after: 'perch' | 'gone' };
-type Act = { kind: 'peck' | 'look' | 'shuffle' | 'call' | 'stretch'; t: number; dur: number; a: number };
+type Act = { kind: Exclude<Pose, 'rest'> | 'shuffle'; t: number; dur: number; a: number };
 
-export function Gull({ poster, state, hovered, onOpen, cue }: { poster: Poster; state: RefObject<StreetState>; hovered: RefObject<string | null>; onOpen: (id: string) => void; cue: RefObject<Cue> }) {
-  const bird = useMemo(build, []);
+export function Gull({ poster, state, hovered, onOpen, cue, kit }: { kit: Kit; poster: Poster; state: RefObject<StreetState>; hovered: RefObject<string | null>; onOpen: (id: string) => void; cue: RefObject<Cue> }) {
+  const rig = useMemo(() => new GullRig(kit.bones, SIZE), [kit]);
+  const drawn = useMemo(() => new Crowd(kit, [gullLook], 30), [kit]);
+  useEffect(() => () => drawn.dispose(), [drawn]);
+  const hit = useRef<THREE.Mesh>(null);
   // On a touch screen the boat sails itself, so there is no scrolling to wait for.
   const coarse = useMemo(() => matchMedia('(pointer: coarse)').matches, []);
   const v = useMemo(() => ({ p: new THREE.Vector3(), t: new THREE.Vector3(), ndc: new THREE.Vector3(), m: new THREE.Matrix4(), up: new THREE.Vector3(), side: new THREE.Vector3(), fw: new THREE.Vector3(), q: new THREE.Quaternion() }), []);
@@ -178,7 +96,6 @@ export function Gull({ poster, state, hovered, onOpen, cue }: { poster: Poster; 
     const t = (G.clock += dt);
     // the boat, rather than the camera: that may still be up in the opening shot, or at a poster
     const cam = { x: s.x, z: MIDSTREAM };
-    const { root, torso, neck, legs } = bird;
     v.ndc.set(poster.x, poster.y, poster.z).project(camera);
     const seen = v.ndc.z < 1 && Math.abs(v.ndc.x) < 0.85 && Math.abs(v.ndc.y) < 0.95;
     // still ahead of the boat, or beside it: once you have sailed past, there is nothing to fetch you for
@@ -235,13 +152,7 @@ export function Gull({ poster, state, hovered, onOpen, cue }: { poster: Poster; 
       }
     }
 
-    let open = 0;
-    let flap = 0;
-    let bend = 0;
-    let tuck = 0;
-    let pitch = 0;
-    let headYaw = 0;
-    let headPitch = 0;
+    rig.air = rig.flare = rig.effort = rig.climb = rig.walk = rig.bank = rig.gaze = 0;
 
     if (G.mode === 'fly' && G.fly) {
       const F = G.fly;
@@ -250,7 +161,7 @@ export function Gull({ poster, state, hovered, onOpen, cue }: { poster: Poster; 
       const k = F.ease(u);
       F.curve.getPointAt(k, v.p);
       F.curve.getTangentAt(k, v.t);
-      root.position.copy(v.p);
+      rig.pos.copy(v.p);
       // Heading along the path, banked into the turn, nose following the climb (levelled out, it looks calmer).
       const want = Math.atan2(-v.t.z, v.t.x);
       const turn = wrap(want - G.heading);
@@ -260,14 +171,14 @@ export function Gull({ poster, state, hovered, onOpen, cue }: { poster: Poster; 
       // the landing: flare, nose up, wings beating hard, legs out
       const flare = F.land ? clamp01((u - 0.84) / 0.16) : 0;
       const takeoff = clamp01(1 - F.t / 0.5);
-      root.rotation.set(G.bank * (1 - flare), want, climb * (1 - flare) + flare * 0.55, 'YXZ');
+      rig.heading = want + AHEAD;
+      rig.bank = -G.bank * (1 - flare);
+      rig.climb = climb * (1 - flare);
+      // the wings open as it lets go of the frame, and close as it settles
+      rig.air = Math.min(clamp01(F.t / 0.3), F.land ? clamp01((1 - u) / 0.03) : 1);
+      rig.flare = flare;
       // flap when climbing, taking off or landing; glide in between, with a beat now and then
-      const beating = takeoff > 0 || flare > 0 || v.t.y > 0.12 || Math.sin(t * 0.9) > 0.55;
-      const rate = beating ? 15 : 0;
-      open = 1;
-      flap = beating ? 0.25 + 0.7 * Math.sin(t * rate) * (0.7 + 0.3 * flare) : 0.12 + 0.03 * Math.sin(t * 2);
-      bend = beating ? 0.45 * Math.sin(t * rate - 0.9) : 0.05;
-      tuck = 1 - flare;
+      rig.effort = takeoff > 0 || v.t.y > 0.12 || Math.sin(t * 0.9) > 0.55 ? 1 : 0;
       if (u >= 1) {
         G.fly = null;
         G.mode = F.after;
@@ -277,7 +188,7 @@ export function Gull({ poster, state, hovered, onOpen, cue }: { poster: Poster; 
         if (F.after === 'perch') G.hop = 0.6; // a little bounce as it lands
         if (G.follow && F.after === 'perch') {
           G.hold = HOLD;
-          G.act = { kind: 'peck', t: -0.5, dur: 0.9, a: 0 }; // pecks at the paper while it swells
+          G.act = { kind: 'peck', t: -0.5, dur: LASTS.peck, a: 0 }; // pecks at the paper while it swells
           G.next = 1.2;
         }
         G.follow = false;
@@ -316,8 +227,8 @@ export function Gull({ poster, state, hovered, onOpen, cue }: { poster: Poster; 
           G.next -= dt;
           if (G.next < 0) {
             const r = Math.random();
-            const kind: Act['kind'] = r < 0.42 ? 'peck' : r < 0.64 ? 'look' : r < 0.8 ? 'shuffle' : r < 0.9 ? 'call' : 'stretch';
-            const dur = { peck: 0.9, look: 1.6, shuffle: 0.7, call: 1.1, stretch: 1.3 }[kind];
+            const kind: Act['kind'] = r < 0.36 ? 'peck' : r < 0.54 ? 'look' : r < 0.68 ? 'shuffle' : r < 0.78 ? 'call' : r < 0.92 ? 'preen' : 'ruffle';
+            const dur = kind === 'shuffle' ? 1.1 : LASTS[kind];
             let a = Math.random() * 2 - 1;
             if (kind === 'shuffle') a = THREE.MathUtils.clamp(G.x + (Math.random() < 0.5 ? -1 : 1) * (0.3 + Math.random() * 0.4), frame.x0, frame.x1);
             G.act = { kind, t: 0, dur, a };
@@ -335,36 +246,32 @@ export function Gull({ poster, state, hovered, onOpen, cue }: { poster: Poster; 
         if (A) {
           A.t += dt;
           const u = clamp01(A.t / A.dur);
-          const bump = Math.sin(u * Math.PI);
-          if (A.kind === 'peck') {
-            // turn to the water and dab at the top of the paper, twice
-            face = Math.atan2(-poster.nz, 0);
-            pitch = -0.75 * Math.abs(Math.sin(u * Math.PI * 2)) * (u < 0.15 ? u / 0.15 : 1);
-            headPitch = pitch * 0.9;
-          } else if (A.kind === 'look') headYaw = A.a * 1.1 * bump;
+          // turned to the water, it dabs at the top of the paper
+          if (A.kind === 'peck') face = Math.atan2(-poster.nz, 0);
           else if (A.kind === 'shuffle') {
+            // a few steps along the frame
+            const was = G.x;
             G.x += (A.a - G.x) * clamp01(dt * 5);
-            G.hop = Math.max(G.hop, 0.35 * bump);
-          } else if (A.kind === 'call') {
-            // head thrown back, twice
-            headPitch = 0.9 * Math.abs(Math.sin(u * Math.PI * 2));
-            pitch = 0.15 * bump;
-          } else if (A.kind === 'stretch') {
-            open = 0.6 * bump;
-            flap = 0.5;
+            face = A.a > was ? 0 : Math.PI;
+            rig.walk = Math.min(0.7, Math.abs(G.x - was) / Math.max(dt, 1e-3));
           }
+          const pose = A.kind === 'shuffle' ? 'rest' : A.kind;
+          if (A.t >= 0 && rig.act !== pose) rig.play(pose);
           if (u >= 1) G.act = null;
-        } else headYaw = 0.4 * Math.sin(t * 0.7);
+        } else {
+          if (rig.act !== 'rest') rig.play('rest');
+          rig.gaze = 0.4 * Math.sin(t * 0.7);
+        }
         G.heading += wrap(face - G.heading) * (1 - Math.exp(-dt * 6));
         // Pointing at the poster startles it: a hop and a flutter.
         if (hovered.current === poster.id && G.hop < 0.05 && !s.reduced) G.hop = 1;
-        root.position.set(G.x, frame.y + 0.28 * Math.sin(Math.PI * G.hop), frame.z);
+        rig.pos.set(G.x, frame.y + 0.28 * Math.sin(Math.PI * G.hop), frame.z);
         if (G.hop > 0) {
-          open = Math.max(open, Math.sin(Math.PI * G.hop));
-          flap = Math.max(flap, 0.6 + 0.4 * Math.sin(t * 22));
+          rig.air = 0.45 * Math.sin(Math.PI * G.hop);
+          rig.effort = 1;
           G.hop = Math.max(0, G.hop - dt * 1.6);
         }
-        root.rotation.set(0, G.heading, 0, 'YXZ');
+        rig.heading = G.heading + AHEAD;
       }
     }
 
@@ -373,9 +280,9 @@ export function Gull({ poster, state, hovered, onOpen, cue }: { poster: Poster; 
     if (G.mode === 'fly' && G.follow && G.fly) {
       // a little ahead of the gull, along its path, so the camera leads rather than trails
       C.want = 1;
-      C.x = root.position.x + v.t.x * 2;
-      C.y = root.position.y + v.t.y * 2;
-      C.z = root.position.z + v.t.z * 2;
+      C.x = rig.pos.x + v.t.x * 2;
+      C.y = rig.pos.y + v.t.y * 2;
+      C.z = rig.pos.z + v.t.z * 2;
       C.push = 0;
       C.pulse = 0;
     } else if (G.mode === 'perch' && G.hold > 0) {
@@ -391,23 +298,33 @@ export function Gull({ poster, state, hovered, onOpen, cue }: { poster: Poster; 
       C.pulse = 0;
     }
 
-    root.visible = G.mode === 'fly' || G.mode === 'perch';
-    G.pitch += (pitch - G.pitch) * (1 - Math.exp(-dt * 14));
-    torso.rotation.z = G.pitch + 0.12; // stands a little nose-up
-    neck.rotation.set(0, (G.yaw += (headYaw - G.yaw) * (1 - Math.exp(-dt * 8))), headPitch * 0.8);
-    wingPose(bird, open, flap, bend);
-    legs.scale.y = 1 - 0.75 * tuck;
-    legs.rotation.z = 0.9 * tuck;
+    const here = G.mode === 'fly' || G.mode === 'perch';
+    if (here) {
+      rig.step(dt);
+      rig.write(drawn.bones, 0);
+    }
+    drawn.show([here ? camera.position.distanceTo(rig.pos) : -1]);
+    if (hit.current) {
+      hit.current.position.set(rig.pos.x, rig.pos.y + 0.2 * SIZE, rig.pos.z);
+      hit.current.scale.setScalar(here ? 1 : 0.0001);
+    }
   });
 
   return (
-    <primitive
-      object={bird.root}
-      onClick={(e: ThreeEvent<MouseEvent>) => {
+    <>
+      <primitive object={drawn.group} />
+      {/* what a click finds: a ball round the gull, never drawn */}
+      <mesh
+        ref={hit}
+        visible={false}
+        onClick={(e: ThreeEvent<MouseEvent>) => {
         e.stopPropagation();
         if (e.delta > 6) return;
         onOpen(poster.id);
       }}
-    />
+      >
+        <sphereGeometry args={[0.28 * SIZE, 10, 8]} />
+      </mesh>
+    </>
   );
 }

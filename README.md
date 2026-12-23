@@ -10,7 +10,7 @@ src/components/street/    ← the homepage: a boat trip down the Leie between to
 src/app/[locale]/         ← /nl/ and /en/: the portfolio site
 src/app/[locale]/cv/      ← /nl/cv/ and /en/cv/: the CV, an A4 page that prints to exactly 2 pages
 src/app/[locale]/walk/    ← dev-only previews of the 3D figures (/walk, /model), unlinked and not indexed
-blender/person.py         ← builds public/people/person.glb (body + clothes) around the site's skeleton
+blender/                  ← builds public/people/*.bin: the people (people.py) and the gull (gull.py), modelled in code
 scripts/screenshots.mjs   ← refreshes project screenshots from the live sites
 src/lib/seo.ts            ← canonical + hreflang per page, and the Person schema search engines read
 src/app/sitemap.ts        ← /sitemap.xml; src/app/robots.ts is /robots.txt

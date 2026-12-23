@@ -6,9 +6,9 @@ import * as THREE from 'three';
 import { person } from '@/content/profile';
 import type { Locale } from '@/content/types';
 import { onFrame } from '@/lib/ticker';
-import { loadBody } from './actor';
-import type { Made } from './character';
+import { type Kits, loadKits } from './crowd';
 import { Crew } from './Crew';
+import { Folk, FolkCrowd } from './Townsfolk';
 import { type Cue, Gull } from './Gull';
 import { cabinBoat, kayak, ownBoat, type Rider, rowBoat, sloep, tourBoat } from './folk';
 import { GRASLEI, RIDE, rowLength, STOPS } from './plan';
@@ -168,18 +168,15 @@ function toon(color: string) {
   return toonCache.get(color)!;
 }
 
-// People and boats carry their colours per vertex, so one material does for all of them.
+// The boats carry their colours per vertex, so one material does for all of them.
 const painted = toonMaterial();
-// The people are skinned (animated on the graphics card) and so use another shader; with their own material
-// they are drawn one after the other instead of switching back and forth between them and the boats.
-const skinned = toonMaterial();
 
 /* ---------------- Boats: moored ones, ones coming the other way, and the one you're in ---------------- */
 
 /** Boats with people in them come with their crew; the rest are just a boat. */
 const aboard = (b: THREE.BufferGeometry | { g: THREE.BufferGeometry; crew: Rider[] }) => (b instanceof THREE.BufferGeometry ? { g: b, crew: [] as Rider[] } : b);
 
-function Boats({ body }: { body?: Made }) {
+function Boats({ folk }: { folk?: Folk }) {
   const group = useRef<THREE.Group>(null);
   const boats = useMemo(() => {
     const left = (off: number) => QUAY + off;
@@ -220,7 +217,7 @@ function Boats({ body }: { body?: Made }) {
       {boats.map((b, i) => (
         <group key={i}>
           <mesh geometry={b.g} material={painted} castShadow />
-          {body && b.crew.length > 0 && <Crew crew={b.crew} material={skinned} body={body} />}
+          {folk && b.crew.length > 0 && <Crew crew={b.crew} folk={folk} material={painted} />}
         </group>
       ))}
     </group>
@@ -243,7 +240,7 @@ const ARRIVE_RISE = 9;
  * Your own boat. It is always there, on the water, where the ride has got to: the opening shot comes down into it,
  * and it stays behind when you step up to a poster or climb onto the bridge at the end.
  */
-function OwnBoat({ pose, body }: { pose: RefObject<{ x: number; y: number; z: number }>; body?: Made }) {
+function OwnBoat({ pose, folk }: { pose: RefObject<{ x: number; y: number; z: number }>; folk?: Folk }) {
   const ref = useRef<THREE.Group>(null);
   const b = useMemo(() => ownBoat(BOW_AHEAD, EYE - BOW_BELOW - WATER), []);
   useFrame(() => {
@@ -253,7 +250,7 @@ function OwnBoat({ pose, body }: { pose: RefObject<{ x: number; y: number; z: nu
   return (
     <group ref={ref}>
       <mesh geometry={b.g} material={painted} castShadow receiveShadow />
-      {body && <Crew crew={b.crew} material={skinned} body={body} />}
+      {folk && <Crew crew={b.crew} folk={folk} material={painted} />}
     </group>
   );
 }
@@ -389,9 +386,10 @@ function Posters({ street, locale, state, onOpen, hovered, cue }: { street: Worl
 function Scene({ town, state, locale, dpr, onOpen, onSlow, onLost, onReady }: { town: World; state: RefObject<StreetState>; locale: Locale; dpr: number; onOpen: (id: string) => void; onSlow: (dpr: number) => void; onLost: () => void; onReady: () => void }) {
   const { street, towers, background } = town;
   const { camera, size, gl, scene } = useThree();
-  // the people's body and clothes, made in Blender (public/people/person.glb); they appear once it is in
-  const [body, setBody] = useState<Made>();
-  useEffect(() => void loadBody().then(setBody), []);
+  // the people and the gull, made in Blender (public/people); they appear once they are in
+  const [kits, setKits] = useState<Kits>();
+  const folk = useMemo(() => kits && new Folk(kits.people), [kits]);
+  useEffect(() => void loadKits().then(setKits, (e) => mark(`no people: ${e}`)), []);
   const mirror = useRef<THREE.Mesh>(null);
   // Screens with one pixel per point are drawn at double size and scaled down, which smooths every line.
   // If the machine cannot keep up with that, step the size back down, but never below the screen's own.
@@ -400,7 +398,7 @@ function Scene({ town, state, locale, dpr, onOpen, onSlow, onLost, onReady }: { 
   const load = useRef({ frames: 0, time: 0, step: 0, from: Infinity });
   useEffect(() => {
     load.current = { ...load.current, frames: 0, time: 0, from: performance.now() + 3000 };
-  }, [body]);
+  }, [kits]);
   const frame = useRef(0);
   // The size of buffer last found to be usable, so the check below runs once a size rather than once a frame.
   const checked = useRef('');
@@ -1033,15 +1031,16 @@ function Scene({ town, state, locale, dpr, onOpen, onSlow, onLost, onReady }: { 
         <mesh key={k} rotation-x={-Math.PI / 2} position={[BRIDGE / 2, -0.05, MIDSTREAM + k * (RIVER / 2 + 1 + 450)]} geometry={land} material={mats.ground} receiveShadow />
 
       ))}
-      {body && <People material={skinned} body={body} />}
-      {body && <Sitters material={skinned} body={body} />}
-      <Boats body={body} />
-      <OwnBoat pose={boat} body={body} />
+      {folk && <People folk={folk} />}
+      {folk && <Sitters folk={folk} />}
+      <Boats folk={folk} />
+      <OwnBoat pose={boat} folk={folk} />
+      {folk && <FolkCrowd folk={folk} />}
       <Clouds />
       <primitive object={boards.title.mesh} />
       <primitive object={boards.thanks.mesh} />
       <Posters street={street} locale={locale} state={state} onOpen={onOpen} hovered={hovered} cue={cue} />
-      {first && <Gull poster={first} state={state} hovered={hovered} onOpen={onOpen} cue={cue} />}
+      {first && kits && <Gull kit={kits.gull} poster={first} state={state} hovered={hovered} onOpen={onOpen} cue={cue} />}
     </>
   );
 }

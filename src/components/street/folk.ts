@@ -1,17 +1,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ANKLE, figure, type Hold, HIP, LEG_X, NECK, SHIN, SHOULDER, THIGH, UPPER, type Wish } from './character';
 import { paint, palette } from './houses';
+import type { Wish } from './person';
 
-export { RIG } from './character';
-
-// The people and the boats. Each one is built from small coloured pieces: a collar, a cuff, a bag strap,
-// a bench, a fender. Cloth and hair also get a pattern from the shader, drawn in the piece's own surface
-// coordinates, so it stays put on whoever wears it.
+// The boats, each built from small coloured pieces (a bench, a fender, a rope), and who sits where in them and on
+// the quays. The people themselves are in person.ts.
 
 type G = THREE.BufferGeometry;
 type V = [number, number, number];
-type Opt = { rx?: number; ry?: number; rz?: number; glow?: number; sx?: number; sy?: number; sz?: number; fab?: number };
+type Opt = { rx?: number; ry?: number; rz?: number; glow?: number; sx?: number; sy?: number; sz?: number };
 
 const UP = new THREE.Vector3(0, 1, 0);
 const WHITE = '#f4f1e6';
@@ -19,45 +16,31 @@ const DARK = '#26262b';
 const WOOD = '#8a6a4a';
 const ROPE = '#cdbf9c';
 
-// Every pattern repeats within this length, so a sleeve or a trouser leg closes without a visible seam.
-const WRAP = 0.12;
-const around = (r: number) => Math.max(1, Math.round((2 * Math.PI * r) / WRAP)) * WRAP;
-
 function rng(seed: number) {
   let s = (seed * 7919 + 13) % 2147483647;
   return () => ((s = (s * 16807) % 2147483647) / 2147483647);
 }
 const shade = (col: string, k: number) => '#' + new THREE.Color(col).multiplyScalar(k).getHexString();
 
-/** Paints a piece and keeps its surface coordinates, scaled to metres, for the cloth patterns. */
-function dress(g0: G, col: string, glow = 0, fab = 0, su = 1, sv = 1) {
-  const g = g0.index ? g0.toNonIndexed() : g0;
-  const uv = g.attributes.uv;
-  const n = g.attributes.position.count;
-  const at = new Float32Array(n * 2);
-  if (uv) for (let i = 0; i < n; i++) at.set([uv.getX(i) * su, uv.getY(i) * sv], i * 2);
-  paint(g, col, glow, fab);
-  g.setAttribute('aUv', new THREE.BufferAttribute(at, 2));
-  return g;
-}
+const dress = (g: G, col: string, glow = 0) => paint(g, col, glow, 0);
 
 function kit() {
   const parts: G[] = [];
-  const put = (g: G, x: number, y: number, z: number, col: string, o: Opt = {}, su = 1, sv = 1) => {
+  const put = (g: G, x: number, y: number, z: number, col: string, o: Opt = {}) => {
     if (o.sx || o.sy || o.sz) g.scale(o.sx ?? 1, o.sy ?? 1, o.sz ?? 1);
     if (o.rx) g.rotateX(o.rx);
     if (o.rz) g.rotateZ(o.rz);
     if (o.ry) g.rotateY(o.ry);
     g.translate(x, y, z);
-    parts.push(dress(g, col, o.glow ?? 0, o.fab ?? 0, su, sv));
+    parts.push(dress(g, col, o.glow));
   };
   return {
     put,
-    box: (w: number, h: number, d: number, x: number, y: number, z: number, col: string, o?: Opt) => put(new THREE.BoxGeometry(w, h, d), x, y, z, col, o, w, h),
+    box: (w: number, h: number, d: number, x: number, y: number, z: number, col: string, o?: Opt) => put(new THREE.BoxGeometry(w, h, d), x, y, z, col, o),
     // the seam of a tube is at the back
     tube: (rTop: number, rBottom: number, h: number, x: number, y: number, z: number, col: string, o?: Opt) =>
-      put(new THREE.CylinderGeometry(rTop, rBottom, h, 12, 1, false, Math.PI), x, y, z, col, o, around(((rTop + rBottom) / 2) * (0.5 + 0.5 * (o?.sz ?? 1))), h),
-    ball: (r: number, x: number, y: number, z: number, col: string, o?: Opt) => put(new THREE.SphereGeometry(r, 12, 9), x, y, z, col, o, around(r), Math.PI * r),
+      put(new THREE.CylinderGeometry(rTop, rBottom, h, 12, 1, false, Math.PI), x, y, z, col, o),
+    ball: (r: number, x: number, y: number, z: number, col: string, o?: Opt) => put(new THREE.SphereGeometry(r, 12, 9), x, y, z, col, o),
     /** A thin round bar from a to b: poles, ropes, oars. */
     rod: (a: V, b: V, r: number, col: string) => {
       const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
@@ -67,7 +50,6 @@ function kit() {
       parts.push(dress(g, col));
     },
     /** Adds a piece that is already painted. */
-    // the pieces from character.ts share their corners; the boats' pieces do not, and the two have to match
     join: (g: G) => void parts.push(g.index ? g.toNonIndexed() : g),
     done: () => mergeGeometries(parts, false)!,
   };
@@ -84,154 +66,28 @@ const moved = (g: G, x: number, y: number, z: number, o: { rx?: number; ry?: num
 
 /* ---------------- People ---------------- */
 
-type Figure = ReturnType<typeof figure>;
-
-/** A whole arm in one piece, hanging from the shoulder at the origin. `fwd` swings it forward, `bend` folds the elbow. */
-function armOf(f: Figure, fwd: number, bend: number) {
-  const k = kit();
-  k.join(moved(f.upperArm(), 0, 0, 0, { rx: -fwd }));
-  k.join(moved(f.foreArm(), 0, -UPPER * Math.cos(fwd), UPPER * Math.sin(fwd), { rx: -(fwd + bend) }));
-  return k.done();
-}
-
-/** A walker in loose pieces, one per bone, so the joints can move. The torso is measured from the hip. */
-export function walker(seed: number) {
-  const f = figure(seed, { lod: 0.8 });
-  return {
-    torso: moved(f.torso(), 0, -HIP, 0),
-    head: f.head(),
-    upper: f.upperArm(),
-    fore: f.foreArm(),
-    foreHold: f.hold === 'none' ? null : f.foreArm(f.hold),
-    thigh: f.thigh(),
-    shin: f.shin(),
-    foot: f.foot(),
-    armX: f.armX,
-    size: f.size,
-    hold: f.hold,
-    long: f.long,
-  };
-}
-
-/** Someone standing still, in one piece. */
-export function standing(seed: number, wish?: Wish) {
-  const f = figure(seed, wish);
-  const k = kit();
-  k.join(f.torso());
-  k.join(moved(f.head(), 0, NECK, 0));
-  for (const s of [-1, 1]) {
-    const x = s * LEG_X;
-    k.join(moved(f.thigh(), x, HIP, 0));
-    k.join(moved(f.shin(), x, HIP - THIGH, 0));
-    k.join(moved(f.foot(), x, ANKLE, 0, { ry: -s * 0.12 }));
-    k.join(moved(armOf(f, 0.08, 0.3), s * f.armX, SHOULDER, 0, { rz: s * 0.07 }));
-  }
-  return k.done();
-}
-
-/**
- * Someone sitting: the seat is at y = 0, the hips at z = 0, knees towards +z. The head and the lower legs
- * come separately, so they can move. `reach` is how far the arms come forward (radians), otherwise the
- * hands rest on the knees; without legs it is someone in a kayak.
- */
-function sitting(seed: number, o: { legs?: boolean; reach?: number; lod?: number } = {}) {
-  const f = figure(seed, { kinds: ['tee', 'tee', 'stripes', 'jacket', 'hoodie'], lod: o.lod });
-  const k = kit();
-  const lower = kit();
-  const drop = 0.1 - HIP;
-  k.join(moved(f.torso(), 0, drop, 0));
-  const [fwd, bend] = o.reach ? [o.reach - 0.15, 0.3] : [0.15, 0.95];
-  for (const s of [-1, 1]) {
-    k.join(moved(armOf(f, fwd, bend), s * f.armX, SHOULDER + drop, 0, { rz: s * 0.07 }));
-    if (o.legs === false) continue;
-    const x = s * LEG_X;
-    k.join(moved(f.thigh(), x, 0.1, 0, { rx: -Math.PI / 2 }));
-    lower.join(moved(f.shin(), x, 0, 0));
-    lower.join(moved(f.foot(), x, -SHIN, 0));
-  }
-  return { body: k.done(), head: f.head(), neck: NECK + drop, lower: o.legs === false ? null : lower.done() };
-}
-
-/**
- * Someone in a boat, in pieces that move: the head, both arms and (for a paddler) the chest and the paddle.
- * Everything else is `still`. `at` and `turn` place them in the boat; inside, they face +z, with the seat
- * (or the deck) at y = 0 and the hip `hip` above it.
- */
+/** Someone in a boat. `at` is their seat, or the deck they stand on; `turn` the way they face. */
 export type Rider = {
   at: V;
   turn: number;
   pose: 'sit' | 'stand' | 'paddle';
   seed: number;
-  /** What to dress them in (the same for an animated actor, see actor.ts). */
   wish: Wish;
-  /** Only for a paddler, who is still built from pieces: there is no paddling clip. */
-  pieces: Pieces | null;
+  /** How far the floor is below the seat. */
+  floor: number;
 };
-export type Pieces = {
-  hold: Hold;
-  hip: number;
-  armX: number;
-  still: G | null;
-  torso: G | null;
-  head: G;
-  upper: G;
-  fore: G;
-  foreHold: G | null;
-  paddle: G | null;
-};
-
-function rider(seed: number, pose: Rider['pose'], at: V, turn: number, lod: number): Rider {
-  const wish: Wish = pose === 'stand' ? { kinds: ['jacket'], captain: true, lod } : { kinds: ['tee', 'tee', 'stripes', 'jacket', 'hoodie'], lod };
-  return { at, turn, pose, seed, wish, pieces: pose === 'paddle' ? pieces(seed, pose, wish) : null };
+function rider(seed: number, pose: Rider['pose'], at: V, turn: number, floor = 0): Rider {
+  // no coats or dresses: they would go through the bench
+  const wear = ['tee', 'tee', 'sweater', 'jacket', 'hoodie'] as const;
+  return { at, turn, pose, seed, floor, wish: pose === 'stand' ? { captain: true } : { wear, top: pose === 'paddle' } };
 }
-
-function pieces(seed: number, pose: Rider['pose'], wish: Wish): Pieces {
-  const f = figure(seed, wish);
-  const still = kit();
-  let n = 0;
-  const hip = pose === 'stand' ? HIP : 0.1;
-  for (const s of pose === 'paddle' ? [] : [-1, 1]) {
-    const x = s * LEG_X;
-    if (pose === 'stand') {
-      still.join(moved(f.thigh(), x, HIP, 0));
-      still.join(moved(f.shin(), x, HIP - THIGH, 0));
-      still.join(moved(f.foot(), x, ANKLE, 0, { ry: -s * 0.12 }));
-    } else {
-      still.join(moved(f.thigh(), x, hip, 0, { rx: -Math.PI / 2 }));
-      still.join(moved(f.shin(), x, hip, THIGH));
-      still.join(moved(f.foot(), x, hip - SHIN, THIGH));
-    }
-    n += 3;
-  }
-  const torso = moved(f.torso(), 0, -HIP, 0);
-  // only a paddler turns at the waist; everyone else's torso can go in with the rest
-  if (pose !== 'paddle') {
-    still.join(moved(torso, 0, hip, 0));
-    n++;
-  }
-  let paddle: G | null = null;
-  if (pose === 'paddle') {
-    const k = kit();
-    k.rod([-1.05, 0, 0], [1.05, 0, 0], 0.018, DARK);
-    for (const s of [-1, 1]) k.box(0.36, 0.17, 0.03, s * 1.15, 0, 0, WHITE);
-    paddle = k.done();
-  }
-  return {
-    hold: f.hold,
-    hip,
-    armX: f.armX,
-    still: n ? still.done() : null,
-    torso: pose === 'paddle' ? torso : null,
-    head: f.head(),
-    upper: f.upperArm(),
-    fore: f.foreArm(),
-    foreHold: f.hold === 'none' ? null : f.foreArm(f.hold),
-    paddle,
-  };
+/** A kayak paddle, lying across. */
+export function paddle() {
+  const k = kit();
+  k.rod([-1.05, 0, 0], [1.05, 0, 0], 0.018, DARK);
+  for (const s of [-1, 1]) k.box(0.36, 0.17, 0.03, s * 1.15, 0, 0, WHITE);
+  return k.done();
 }
-
-/** A piece that moves on its own: where its hinge is, and which way the person faces. */
-export type Loose = { g: G; at: V; turn: number };
 
 /**
  * Where people sit on the edge of the quay with their legs over the water, as they do on the Graslei.
@@ -363,9 +219,9 @@ export function tourBoat(seed: number, o: { len: number; hull: string; trim: str
     const w = half(L - 0.12, b - 0.12, x + 0.2);
     k.box(0.38, 0.06, 2 * w - 0.04, x, 0.74, 0, WOOD);
     k.box(0.06, 0.3, 2 * w - 0.3, x, 0.57, 0, shade(WOOD, 0.75));
-    for (const s of [-1, 1]) if (r() < 0.78) crew.push(rider(who++, 'sit', [x - 0.04, 0.77, s * w * 0.5], Math.PI / 2, 0.6));
+    for (const s of [-1, 1]) if (r() < 0.78) crew.push(rider(who++, 'sit', [x - 0.04, 0.77, s * w * 0.5], Math.PI / 2, 0.35));
   }
-  crew.push(rider(who++, 'stand', [-L + 1.0, 0.42, 0.15], Math.PI / 2, 0.6));
+  crew.push(rider(who++, 'stand', [-L + 1.0, 0.42, 0.15], Math.PI / 2));
   outboard(k, L, h);
   flag(k, -L + 0.2, h, -(b * 0.82 - 0.3));
   lantern(k, L - 0.55, h - 0.05, 0);
@@ -472,7 +328,7 @@ export function rowBoat(o: { hull: string; trim: string; quay: number }) {
 /** A kayak with someone paddling. */
 export function kayak(seed: number, col: string) {
   const k = kit();
-  const crew = [rider(seed, 'paddle', [-0.2, 0.44, 0], Math.PI / 2, 0.7)];
+  const crew = [rider(seed, 'paddle', [-0.2, 0.44, 0], Math.PI / 2)];
   k.ball(1, 0, 0.38, 0, col, { sx: 2.0, sy: 0.19, sz: 0.36 });
   k.box(1.1, 0.02, 0.05, 1.05, 0.56, 0, shade(col, 0.7));
   k.put(new THREE.TorusGeometry(0.27, 0.035, 6, 14), -0.12, 0.555, 0, DARK, { rx: Math.PI / 2, sy: 0.85 });
@@ -540,9 +396,9 @@ export function ownBoat(ahead: number, draft: number) {
   let who = 71;
   for (const [x, seats] of [[-ahead - 1.5, [-1, 1]], [-ahead - 2.7, [1]], [-ahead - 3.9, [-1, 1]]] as const) {
     const w = bench(x);
-    for (const s of seats) crew.push(rider(who++, 'sit', [x - 0.04, 0.43, s * w * 0.5], Math.PI / 2, 0.6));
+    for (const s of seats) crew.push(rider(who++, 'sit', [x - 0.04, 0.43, s * w * 0.5], Math.PI / 2, 0.4));
   }
-  crew.push(rider(who++, 'stand', [stern + 1.15, 0.03, 0.25], Math.PI / 2, 0.6));
+  crew.push(rider(who++, 'stand', [stern + 1.15, 0.03, 0.25], Math.PI / 2));
   // tiller and outboard
   k.rod([stern + 0.95, 0.95, 0.05], [stern + 0.1, 0.75, 0], 0.03, WOOD);
   k.box(0.4, 0.6, 0.46, stern - 0.12, 0.25, 0, DARK);
